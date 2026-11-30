@@ -86,11 +86,83 @@ function Fl({ label, children, span }: { label: string; children: React.ReactNod
   return (<div style={{ gridColumn: span ? "1/-1" : undefined }}><label style={{ display: "block", fontSize: 11, fontWeight: 800, color: "#555", marginBottom: 5, textTransform: "uppercase", letterSpacing: ".06em" }}>{label}</label>{children}</div>);
 }
 
+// ══════════ INSTALAR APP (celular / computador) ══════════
+// O navegador dispara "beforeinstallprompt" uma vez, às vezes antes da tela montar: guardamos aqui.
+let deferredInstall: any = null;
+const installListeners = new Set<() => void>();
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (e: any) => { e.preventDefault(); deferredInstall = e; installListeners.forEach(f => f()); });
+  window.addEventListener("appinstalled", () => { deferredInstall = null; installListeners.forEach(f => f()); });
+}
+const isStandalone = () => typeof window !== "undefined" && (window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true);
+const isIOS = () => typeof navigator !== "undefined" && (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+const isMobile = () => typeof navigator !== "undefined" && /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent);
+
+function InstallApp({ variant }: { variant: "login" | "header" | "banner" }) {
+  const [, force] = useState(0);
+  const [ready, setReady] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    setReady(true);
+    const f = () => force(x => x + 1); installListeners.add(f);
+    try { if (variant === "banner" && localStorage.getItem("install-banner-off") === "1") setHidden(true); } catch {}
+    return () => { installListeners.delete(f); };
+  }, [variant]);
+  if (!ready || isStandalone() || hidden) return null;
+  if (variant === "banner" && !isMobile()) return null;
+  if (variant === "header" && !deferredInstall) return null; // no computador só aparece quando o navegador permite instalar
+
+  const install = async () => {
+    if (deferredInstall) { try { deferredInstall.prompt(); await deferredInstall.userChoice; } catch {} deferredInstall = null; force(x => x + 1); return; }
+    setHelp(true);
+  };
+  const ios = isIOS();
+  const helpModal = (
+    <Modal open={help} onClose={() => setHelp(false)} title="📲 Instalar o Interação" w={420}>
+      {ios ? (
+        <ol style={{ paddingLeft: 20, fontSize: 14, color: "#444", fontWeight: 600, lineHeight: 1.9 }}>
+          <li>Abra este site no <b>Safari</b>.</li>
+          <li>Toque em <b>Compartilhar</b> (o quadrado com a seta para cima ⬆️).</li>
+          <li>Role e toque em <b>Adicionar à Tela de Início</b>.</li>
+          <li>Toque em <b>Adicionar</b>. O ícone do Interação aparece junto com os outros apps.</li>
+        </ol>
+      ) : (
+        <ol style={{ paddingLeft: 20, fontSize: 14, color: "#444", fontWeight: 600, lineHeight: 1.9 }}>
+          <li>Abra este site no <b>Chrome</b>.</li>
+          <li>Toque no menu <b>⋮</b> (canto de cima, à direita).</li>
+          <li>Toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</li>
+          <li>Confirme em <b>Instalar</b>. O ícone do Interação aparece junto com os outros apps.</li>
+        </ol>
+      )}
+      <button onClick={() => setHelp(false)} style={{ width: "100%", marginTop: 16, padding: 12, borderRadius: 10, background: "linear-gradient(135deg,#6366f1,#8b5cf6)", border: "none", color: "#fff", fontSize: 14, fontWeight: 800, cursor: "pointer" }}>Entendi</button>
+    </Modal>
+  );
+
+  if (variant === "login") return (<>
+    <button onClick={install} style={{ width: "100%", padding: "12px", borderRadius: 12, marginTop: 10, background: "#fff", border: "2px solid #e0e0f0", color: "#6366f1", fontSize: 14, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 6 }}>📲 Instalar app no {isMobile() ? "celular" : "computador"}</button>
+    {helpModal}
+  </>);
+  if (variant === "header") return (<>
+    <button onClick={install} title="Instalar o Interação como app" style={{ display: "flex", alignItems: "center", gap: 4, padding: "8px 14px", borderRadius: 10, background: "#fff", border: "2px solid #e0e0f0", color: "#6366f1", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>📲 Instalar app</button>
+    {helpModal}
+  </>);
+  return (<>
+    <div className="mob" style={{ margin: "12px 20px 0", display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 12, background: "linear-gradient(135deg,#eef2ff,#f5f3ff)", border: "2px solid #ddd8ff" }}>
+      <span style={{ fontSize: 20 }}>📲</span>
+      <span style={{ flex: 1, fontSize: 13, fontWeight: 700, color: "#4338ca" }}>Instale o Interação no celular</span>
+      <button onClick={install} style={{ padding: "7px 14px", borderRadius: 9, background: "linear-gradient(135deg,#6366f1,#8b5cf6)", border: "none", color: "#fff", fontSize: 12, fontWeight: 800, cursor: "pointer" }}>Instalar</button>
+      <button onClick={() => { setHidden(true); try { localStorage.setItem("install-banner-off", "1"); } catch {} }} title="Fechar" style={{ background: "none", border: "none", color: "#a5b4fc", cursor: "pointer", fontSize: 18, lineHeight: 1, padding: 2 }}>×</button>
+    </div>
+    {helpModal}
+  </>);
+}
+
 function LoginScreen({ onLogin }: { onLogin: (u: AppUser) => void }) {
   const [email, setEmail] = useState(""); const [pass, setPass] = useState(""); const [err, setErr] = useState(""); const [loading, setLoading] = useState(false); const [show, setShow] = useState(false);
   useEffect(() => { setTimeout(() => setShow(true), 80); }, []);
   const go = async () => { setLoading(true); setErr(""); try { const { data, error } = await supabase.from("users").select("*").eq("email", email.trim().toLowerCase()).eq("password_hash", pass).single(); if (error || !data) setErr("E-mail ou senha incorretos"); else onLogin({ email: data.email, name: data.name, role: data.role }); } catch { setErr("Erro de conexão"); } setLoading(false); };
-  return (<div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(155deg,#f2f4f8,#eaecf5,#f5f1f8)" }}><div style={{ width: "100%", maxWidth: 400, background: "#fff", borderRadius: 24, padding: "44px 40px", boxShadow: "0 20px 60px rgba(0,0,0,0.08)", opacity: show ? 1 : 0, transform: show ? "none" : "translateY(16px)", transition: "all .5s cubic-bezier(.16,1,.3,1)", margin: 16 }}><div style={{ textAlign: "center", marginBottom: 32 }}><div style={{ fontSize: 30, fontWeight: 900, letterSpacing: "-.04em", color: "#1a1a2e" }}>Inter<span style={{ color: "#6366f1" }}>ação</span></div><p style={{ fontSize: 13, color: "#999", marginTop: 6 }}>Controle de Liberação de Contêineres</p></div><div style={{ marginBottom: 16 }}><label style={{ display: "block", fontSize: 11, fontWeight: 800, color: "#555", marginBottom: 5, textTransform: "uppercase" }}>E-mail</label><input value={email} onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === "Enter" && go()} placeholder="seu@email.com" style={{ ...ip, padding: "12px 16px" }} /></div><div style={{ marginBottom: 8 }}><label style={{ display: "block", fontSize: 11, fontWeight: 800, color: "#555", marginBottom: 5, textTransform: "uppercase" }}>Senha</label><input type="password" value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === "Enter" && go()} placeholder="••••••••" style={{ ...ip, padding: "12px 16px" }} /></div>{err && <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 14px", borderRadius: 10, background: "#fef2f2", color: "#dc2626", fontSize: 13, fontWeight: 700, marginTop: 12 }}><IAlert />{err}</div>}<button onClick={go} disabled={loading} style={{ width: "100%", padding: "14px", borderRadius: 12, border: "none", marginTop: 18, background: "linear-gradient(135deg,#6366f1,#8b5cf6)", color: "#fff", fontSize: 15, fontWeight: 800, cursor: loading ? "wait" : "pointer", opacity: loading ? 0.7 : 1, boxShadow: "0 6px 24px rgba(99,102,241,0.3)" }}>{loading ? "Entrando..." : "Entrar"}</button><p style={{ textAlign: "center", fontSize: 11, color: "#ccc", marginTop: 20 }}>Inter Shipping © {new Date().getFullYear()}</p></div></div>);
+  return (<div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "linear-gradient(155deg,#f2f4f8,#eaecf5,#f5f1f8)" }}><div style={{ width: "100%", maxWidth: 400, background: "#fff", borderRadius: 24, padding: "44px 40px", boxShadow: "0 20px 60px rgba(0,0,0,0.08)", opacity: show ? 1 : 0, transform: show ? "none" : "translateY(16px)", transition: "all .5s cubic-bezier(.16,1,.3,1)", margin: 16 }}><div style={{ textAlign: "center", marginBottom: 32 }}><div style={{ fontSize: 30, fontWeight: 900, letterSpacing: "-.04em", color: "#1a1a2e" }}>Inter<span style={{ color: "#6366f1" }}>ação</span></div><p style={{ fontSize: 13, color: "#999", marginTop: 6 }}>Controle de Liberação de Contêineres</p></div><div style={{ marginBottom: 16 }}><label style={{ display: "block", fontSize: 11, fontWeight: 800, color: "#555", marginBottom: 5, textTransform: "uppercase" }}>E-mail</label><input value={email} onChange={e => setEmail(e.target.value)} onKeyDown={e => e.key === "Enter" && go()} placeholder="seu@email.com" style={{ ...ip, padding: "12px 16px" }} /></div><div style={{ marginBottom: 8 }}><label style={{ display: "block", fontSize: 11, fontWeight: 800, color: "#555", marginBottom: 5, textTransform: "uppercase" }}>Senha</label><input type="password" value={pass} onChange={e => setPass(e.target.value)} onKeyDown={e => e.key === "Enter" && go()} placeholder="••••••••" style={{ ...ip, padding: "12px 16px" }} /></div>{err && <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 14px", borderRadius: 10, background: "#fef2f2", color: "#dc2626", fontSize: 13, fontWeight: 700, marginTop: 12 }}><IAlert />{err}</div>}<button onClick={go} disabled={loading} style={{ width: "100%", padding: "14px", borderRadius: 12, border: "none", marginTop: 18, background: "linear-gradient(135deg,#6366f1,#8b5cf6)", color: "#fff", fontSize: 15, fontWeight: 800, cursor: loading ? "wait" : "pointer", opacity: loading ? 0.7 : 1, boxShadow: "0 6px 24px rgba(99,102,241,0.3)" }}>{loading ? "Entrando..." : "Entrar"}</button><InstallApp variant="login" /><p style={{ textAlign: "center", fontSize: 11, color: "#ccc", marginTop: 20 }}>Inter Shipping © {new Date().getFullYear()}</p></div></div>);
 }
 
 function ProcessCard({ card, stgData, onEdit, onDelete, onChangeStage, autoMin }: { card: ContainerProcess; stgData: typeof STAGES[0]; onEdit: (c: ContainerProcess) => void; onDelete: (id: string) => void; onChangeStage: (id: string, s: Stage) => void; autoMin: number | null; }) {
@@ -657,6 +729,7 @@ export default function Page() {
           <div className="desk" style={{ display: "flex", gap: 8, alignItems: "center" }}>
             {view === "liberacao" && <div style={{ position: "relative" }}><div style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#bbb" }}><ISearch /></div><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar exportador, reserva..." style={{ ...ip, width: 280, paddingLeft: 34, fontSize: 13, padding: "8px 12px 8px 34px", borderRadius: 10, background: "#f7f7fb", border: "2px solid #e8e8ee" }} /></div>}
             <button onClick={() => setShowClients(true)} style={{ display: "flex", alignItems: "center", gap: 4, padding: "8px 14px", borderRadius: 10, background: "#fffbeb", border: "2px solid #fde68a", color: "#d97706", fontSize: 12, fontWeight: 800, cursor: "pointer" }} title="Particularidades dos Clientes"><IStar />Clientes</button>
+            <InstallApp variant="header" />
             <button onClick={() => setShowLog(!showLog)} style={{ display: "flex", alignItems: "center", gap: 4, padding: "8px 14px", borderRadius: 10, background: showLog ? "#f0eeff" : "#fff", border: "2px solid #e8e8ee", color: showLog ? "#6366f1" : "#888", fontSize: 12, fontWeight: 800, cursor: "pointer" }}><ILog />Log</button>
             <button onClick={exportCSV} style={{ display: "flex", alignItems: "center", gap: 4, padding: "8px 14px", borderRadius: 10, background: "#fff", border: "2px solid #e8e8ee", color: "#888", fontSize: 12, fontWeight: 800, cursor: "pointer" }}><IDown />CSV</button>
             {view === "liberacao" && <button onClick={openNew} style={{ display: "flex", alignItems: "center", gap: 4, padding: "8px 18px", borderRadius: 10, background: "linear-gradient(135deg,#6366f1,#8b5cf6)", border: "none", color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", boxShadow: "0 4px 16px rgba(99,102,241,.3)" }}><IPlus />Novo Processo</button>}
@@ -670,6 +743,8 @@ export default function Page() {
         </div>
         {mobileMenu && (<div className="mob" style={{ padding: "12px 0", display: "flex", flexDirection: "column", gap: 8, animation: "fUp .2s ease" }}><div style={{ position: "relative" }}><div style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "#bbb" }}><ISearch /></div><input value={search} onChange={e => setSearch(e.target.value)} placeholder="Buscar..." style={{ ...ip, width: "100%", paddingLeft: 34, fontSize: 14, padding: "10px 12px 10px 34px" }} /></div><div style={{ display: "flex", gap: 6 }}>{view === "liberacao" && <button onClick={openNew} style={{ flex: 1, padding: "10px 0", borderRadius: 10, background: "linear-gradient(135deg,#6366f1,#8b5cf6)", border: "none", color: "#fff", fontSize: 13, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}><IPlus />Novo</button>}<button onClick={() => { setShowClients(true); setMobileMenu(false); }} style={{ flex: 1, padding: "10px 0", borderRadius: 10, background: "#fffbeb", border: "2px solid #fde68a", color: "#d97706", fontSize: 13, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}><IStar />Clientes</button></div><div style={{ display: "flex", gap: 6 }}><button onClick={() => { setShowLog(!showLog); setMobileMenu(false); }} style={{ flex: 1, padding: "10px 0", borderRadius: 10, background: "#f7f7fb", border: "2px solid #e8e8ee", color: "#888", fontSize: 13, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}><ILog />Log</button><button onClick={exportCSV} style={{ flex: 1, padding: "10px 0", borderRadius: 10, background: "#f7f7fb", border: "2px solid #e8e8ee", color: "#888", fontSize: 13, fontWeight: 800, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", gap: 4 }}><IDown />CSV</button></div><div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 10px", borderRadius: 10, background: "#f7f7fb" }}><span style={{ fontSize: 13, fontWeight: 800, color: "#333" }}>{user.name}</span><button onClick={() => setUser(null)} style={{ background: "none", border: "none", color: "#999", cursor: "pointer", fontSize: 12 }}><IOut /></button></div></div>)}
       </header>
+
+      <InstallApp variant="banner" />
 
       <div style={{ padding: "14px 20px 0" }}>
         <div style={{ display: "inline-flex", gap: 4, padding: 4, background: "#fff", border: "2px solid #eeeef2", borderRadius: 14 }}>
